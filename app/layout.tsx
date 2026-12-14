@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import AuthNav from "@/components/AuthNav";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -29,6 +30,7 @@ export default function RootLayout({
             <Link href="/">오늘의 지면</Link>
             <Link href="/candidates">취재 후보</Link>
             <Link href="/editorial">편집국</Link>
+            <AuthNav />
           </nav>
         </header>
         <main className="container">{children}</main>

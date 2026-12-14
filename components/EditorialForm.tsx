@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { checkProhibited, removeProhibited } from "@/lib/prohibited";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import { CATEGORIES, type Article, type Category, type SourceRef } from "@/lib/types";
@@ -55,6 +56,8 @@ export default function EditorialForm() {
   const [message, setMessage] = useState<string>("");
   const [saving, setSaving] = useState(false);
   const [savedArticles, setSavedArticles] = useState<Article[]>([]);
+  const [authEmail, setAuthEmail] = useState<string | null>(null);
+  const [authChecking, setAuthChecking] = useState(isSupabaseConfigured);
 
   const violations = useMemo(
     () =>
@@ -95,9 +98,34 @@ export default function EditorialForm() {
     setSavedArticles((data ?? []) as Article[]);
   }
 
+  // 로그인 상태 확인 (Supabase 연결 시에만). RLS 정책상 기사 쓰기는
+  // 로그인한 편집자(authenticated)만 허용됩니다.
   useEffect(() => {
-    void refreshSaved();
+    if (!supabase) return;
+    let active = true;
+    void supabase.auth.getSession().then(({ data }) => {
+      if (!active) return;
+      setAuthEmail(data.session?.user.email ?? null);
+      setAuthChecking(false);
+    });
+    const { data: listener } = supabase.auth.onAuthStateChange(
+      (_event, session) => {
+        setAuthEmail(session?.user.email ?? null);
+        setAuthChecking(false);
+      },
+    );
+    return () => {
+      active = false;
+      listener.subscription.unsubscribe();
+    };
   }, []);
+
+  useEffect(() => {
+    if (authEmail) void refreshSaved();
+    else setSavedArticles([]);
+    // refreshSaved는 매 렌더 새로 만들어지므로 authEmail 변화에만 반응합니다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authEmail]);
 
   function update<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -128,6 +156,10 @@ export default function EditorialForm() {
       setMessage(
         "Supabase가 아직 연결되지 않아 서버에 저장할 수 없습니다. 작성 내용은 이 브라우저에 임시 저장되고 있습니다.",
       );
+      return;
+    }
+    if (!authEmail) {
+      setMessage("로그인이 만료됐습니다. 다시 로그인한 뒤 저장하세요.");
       return;
     }
     setSaving(true);
@@ -202,9 +234,49 @@ export default function EditorialForm() {
     setMessage(`"${article.title}" 기사를 불러왔습니다.`);
   }
 
+  async function signOut() {
+    if (!supabase) return;
+    await supabase.auth.signOut();
+    setAuthEmail(null);
+    setMessage("로그아웃했습니다.");
+  }
+
+  // Supabase 연결 상태에서는 로그인한 편집자만 편집국을 사용할 수 있습니다.
+  if (isSupabaseConfigured && authChecking) {
+    return <p>로그인 상태를 확인하고 있습니다…</p>;
+  }
+  if (isSupabaseConfigured && !authEmail) {
+    return (
+      <div className="notice" role="status">
+        <strong>편집자 로그인이 필요합니다.</strong>
+        <p>
+          기사 저장·발행은 로그인한 편집자만 할 수 있습니다. 편집자 계정으로
+          로그인한 뒤 다시 와 주세요.
+        </p>
+        <div className="buttons">
+          <Link href="/login">
+            <button type="button" className="primary">
+              편집자 로그인하기
+            </button>
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="editorial">
       <section aria-label="기사 작성">
+        {authEmail ? (
+          <div className="auth-bar">
+            <span>
+              <strong>{authEmail}</strong> 편집자로 로그인 중
+            </span>
+            <button type="button" onClick={() => void signOut()}>
+              로그아웃
+            </button>
+          </div>
+        ) : null}
         {!isSupabaseConfigured ? (
           <div className="notice" role="status">
             <strong>Supabase 미연결 상태입니다.</strong>
